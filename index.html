@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="ckb" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro AI Object & Advanced Motion Detector</title>
+    
+    <!-- TF.js & Official COCO-SSD -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+    
+    <style>
+        :root {
+            --bg-color: #062319;
+            --card-bg: rgba(11, 48, 35, 0.85);
+            --accent: #059669;
+            --text: #e6f4ea;
+            --green-bright: #00ff88;
+            --red-bright: #ff3366;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text);
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        h2 {
+            margin: 10px 0 20px 0;
+            font-size: 1.4rem;
+            text-align: center;
+            color: #34d399;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-bottom: 15px;
+            width: 100%;
+            max-width: 800px;
+        }
+
+        button {
+            background: var(--accent);
+            color: white;
+            border: 1px solid #34d399;
+            padding: 10px 18px;
+            font-size: 14px;
+            font-weight: 600;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        button:hover { opacity: 0.9; }
+        button:disabled { background: #1c3d31; border-color: #2e5a48; color: #6b8e80; cursor: not-allowed; }
+        .btn-success { background: #047857; }
+
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--card-bg);
+            padding: 6px 12px;
+            border-radius: 8px;
+            border: 1px solid #10b981;
+            font-size: 14px;
+        }
+
+        .container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            background-color: #02120c;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            border: 2px solid #10b981;
+        }
+
+        video {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        #status {
+            margin-top: 15px;
+            padding: 12px 18px;
+            border-radius: 8px;
+            background: var(--card-bg);
+            border: 1px solid #10b981;
+            font-size: 15px;
+            font-weight: 600;
+            width: 100%;
+            max-width: 800px;
+            box-sizing: border-box;
+            text-align: center;
+            line-height: 1.6;
+            color: #a7f3d0;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 6px;
+            background: rgba(16, 185, 129, 0.25);
+            border: 1px solid #10b981;
+            margin: 3px;
+            font-size: 13px;
+            color: #ffffff;
+        }
+
+        .motion-badge {
+            background: rgba(255, 51, 102, 0.3);
+            border-color: #ff3366;
+            color: #ff99b3;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>💻 Advanced PC Motion & Object AI Detector</h2>
+    
+    <div class="controls">
+        <button id="btnStart" class="btn-success" onclick="startSystem()">▶️ دەستپێکردن</button>
+        <button id="btnToggle" onclick="toggleDetection()" disabled>⏸️ ڕاگرتن</button>
+        
+        <div class="slider-container">
+            <label for="threshold">دڵنیایی AI: <span id="thresholdVal">40%</span></label>
+            <input type="range" id="threshold" min="20" max="90" value="40" oninput="updateThreshold(this.value)">
+        </div>
+
+        <div class="slider-container">
+            <label for="sens">هەستیاری جووڵە: <span id="sensVal">30</span></label>
+            <input type="range" id="sens" min="10" max="60" value="30" oninput="updateSensitivity(this.value)">
+        </div>
+    </div>
+
+    <div class="container">
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="outputCanvas"></canvas>
+    </div>
+
+    <div id="status">ئامادەیە... دۆگمەی دەستپێکردن داگرە.</div>
+
+    <!-- Hidden Canvases for Motion Processing -->
+    <canvas id="procCanvas" style="display:none;"></canvas>
+
+    <script>
+        const KurdTranslation = {
+            "person": "کەس / مرۆڤ", "cell phone": "مۆبایل", "laptop": "لاپتۆپ", "mouse": "ماوس",
+            "keyboard": "کیبۆرد", "book": "کتێب", "bottle": "بوتڵ", "cup": "پەرداخ", "chair": "کورسی",
+            "couch": "قەنەفە", "potted plant": "گوڵدان", "tv": "تەلەفزیۆن", "car": "ئۆتۆمبێل",
+            "motorcycle": "مۆتۆڕسکیل", "bus": "پاس", "truck": "بارهەڵگر", "bicycle": "پاسکیل",
+            "cat": "پشیلە", "dog": "سەگ", "bird": "باڵندە", "backpack": "جانتا", "umbrella": "چەتر",
+            "handbag": "جانتای دەست", "tie": "کراوات", "suitcase": "جانتا سفر", "clock": "سەعات",
+            "apple": "سێو", "banana": "مۆز", "orange": "پرتەقاڵ", "scissors": "مەقەست", "remote": "ڕیمۆت"
+        };
+
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('outputCanvas');
+        const ctx = canvas.getContext('2d');
+        const procCanvas = document.getElementById('procCanvas');
+        const procCtx = procCanvas.getContext('2d');
+        const statusEl = document.getElementById('status');
+        const btnStart = document.getElementById('btnStart');
+        const btnToggle = document.getElementById('btnToggle');
+
+        let model = null;
+        let isRunning = false;
+        let isPaused = false;
+        let minConfidence = 0.40;
+        let motionDiffThreshold = 30; // هەستیاری جووڵە
+        let prevFrameBlur = null;
+        
+        // Cooldown & Smoothing Variables
+        let activeMotionBoxes = [];
+        let lastMotionTime = 0;
+        const MOTION_COOLDOWN = 600; // میلی چرکە بۆ مانەوەی چوارگۆشەی سوور
+
+        function updateThreshold(val) {
+            minConfidence = val / 100;
+            document.getElementById('thresholdVal').innerText = `${val}%`;
+        }
+
+        function updateSensitivity(val) {
+            motionDiffThreshold = parseInt(val);
+            document.getElementById('sensVal').innerText = val;
+        }
+
+        async function startSystem() {
+            btnStart.disabled = true;
+            statusEl.innerText = "⏳ مۆدێلی AI باردەکرێت (تکایە کەمێک چاوەڕێ بە)...";
+
+            try {
+                model = await cocoSsd.load();
+
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } }
+                });
+
+                video.srcObject = stream;
+                
+                await new Promise((resolve) => {
+                    video.onloadedmetadata = () => {
+                        canvas.width = video.videoWidth;
+                        canvas.height = video.videoHeight;
+                        procCanvas.width = video.videoWidth / 2; // وەرگرتنی کوالیتی بەرز بۆ PC
+                        procCanvas.height = video.videoHeight / 2;
+                        resolve();
+                    };
+                });
+
+                isRunning = true;
+                isPaused = false;
+                btnToggle.disabled = false;
+                btnStart.style.display = "none";
+                
+                statusEl.innerText = "🟢 AI و ناسەرەوەی جووڵەی بەرز پێکرا!";
+                detectSystem();
+            } catch (err) {
+                statusEl.innerText = "❌ هەڵە لە بارکردنی کامێرا یان AI!";
+                console.error(err);
+                btnStart.disabled = false;
+            }
+        }
+
+        function toggleDetection() {
+            isPaused = !isPaused;
+            btnToggle.innerText = isPaused ? "▶️ دەستپێکردنەوە" : "⏸️ ڕاگرتن";
+            statusEl.innerText = isPaused ? "🟡 پێشبینیکردن ڕاوەستا" : "🟢 AI چالاکە!";
+            if (!isPaused) detectSystem();
+        }
+
+        // 1. فیلتەری Gaussian Blur بۆ نەهێشتنی لەرزی ڕووناکی (Noise Reduction)
+        function applyGaussianBlur(imgData) {
+            const data = imgData.data;
+            const w = imgData.width;
+            const h = imgData.height;
+            const output = new Uint8ClampedArray(data.length);
+
+            for (let y = 1; y < h - 1; y++) {
+                for (let x = 1; x < w - 1; x++) {
+                    const idx = (y * w + x) * 4;
+                    for (let c = 0; c < 3; c++) {
+                        // 3x3 Kernel Average
+                        let sum = 0;
+                        sum += data[((y - 1) * w + (x - 1)) * 4 + c];
+                        sum += data[((y - 1) * w + x) * 4 + c];
+                        sum += data[((y - 1) * w + (x + 1)) * 4 + c];
+                        sum += data[(y * w + (x - 1)) * 4 + c];
+                        sum += data[idx + c] * 2;
+                        sum += data[(y * w + (x + 1)) * 4 + c];
+                        sum += data[((y + 1) * w + (x - 1)) * 4 + c];
+                        sum += data[((y + 1) * w + x) * 4 + c];
+                        sum += data[((y + 1) * w + (x + 1)) * 4 + c];
+                        output[idx + c] = sum / 10;
+                    }
+                    output[idx + 3] = 255;
+                }
+            }
+            return output;
+        }
+
+        // 2. دۆزینەوەی جووڵەی پێشکەوتوو + Bounding Box Merging
+        function processAdvancedMotion() {
+            procCtx.drawImage(video, 0, 0, procCanvas.width, procCanvas.height);
+            const currentFrame = procCtx.getImageData(0, 0, procCanvas.width, procCanvas.height);
+            const currBlur = applyGaussianBlur(currentFrame);
+
+            if (!prevFrameBlur) {
+                prevFrameBlur = currBlur;
+                return [];
+            }
+
+            const w = procCanvas.width;
+            const h = procCanvas.height;
+            const gridCols = 16, gridRows = 12;
+            const cellW = w / gridCols, cellH = h / gridRows;
+            let activeCells = [];
+
+            // 3. Minimum Area & Sensitivity Filtering
+            for (let r = 0; r < gridRows; r++) {
+                for (let c = 0; c < gridCols; c++) {
+                    let diffSum = 0;
+                    let count = 0;
+
+                    for (let y = Math.floor(r * cellH); y < (r + 1) * cellH; y += 2) {
+                        for (let x = Math.floor(c * cellW); x < (c + 1) * cellW; x += 2) {
+                            const idx = (y * w + x) * 4;
+                            const diffR = Math.abs(currBlur[idx] - prevFrameBlur[idx]);
+                            const diffG = Math.abs(currBlur[idx + 1] - prevFrameBlur[idx + 1]);
+                            const diffB = Math.abs(currBlur[idx + 2] - prevFrameBlur[idx + 2]);
+                            
+                            diffSum += (diffR + diffG + diffB) / 3;
+                            count++;
+                        }
+                    }
+
+                    if ((diffSum / count) > motionDiffThreshold) {
+                        activeCells.push({
+                            x: c * cellW,
+                            y: r * cellH,
+                            w: cellW,
+                            h: cellH
+                        });
+                    }
+                }
+            }
+
+            prevFrameBlur = currBlur;
+
+            if (activeCells.length === 0) return [];
+
+            // 4. Bounding Box Merging (کۆکردنەوەی ناوچە نزیکەکان)
+            let minX = w, minY = h, maxX = 0, maxY = 0;
+            activeCells.forEach(cell => {
+                if (cell.x < minX) minX = cell.x;
+                if (cell.y < minY) minY = cell.y;
+                if (cell.x + cell.w > maxX) maxX = cell.x + cell.w;
+                if (cell.y + cell.h > maxY) maxY = cell.y + cell.h;
+            });
+
+            const scaleX = canvas.width / procCanvas.width;
+            const scaleY = canvas.height / procCanvas.height;
+
+            return [{
+                x: minX * scaleX,
+                y: minY * scaleY,
+                w: (maxX - minX) * scaleX,
+                h: (maxY - minY) * scaleY
+            }];
+        }
+
+        async function detectSystem() {
+            if (!isRunning || isPaused) return;
+
+            if (video.readyState === 4) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                let statusDetails = [];
+                const now = Date.now();
+
+                // جووڵە بپێوە
+                const detectedMotion = processAdvancedMotion();
+
+                if (detectedMotion.length > 0) {
+                    activeMotionBoxes = detectedMotion;
+                    lastMotionTime = now;
+                }
+
+                // 5. Motion Cooldown System (تێنەپەڕین و نەمانی Flicker)
+                const showMotion = (now - lastMotionTime) < MOTION_COOLDOWN;
+
+                if (showMotion && activeMotionBoxes.length > 0) {
+                    activeMotionBoxes.forEach(mBox => {
+                        const redColor = '#ff3366';
+                        ctx.strokeStyle = redColor;
+                        ctx.lineWidth = 2.5;
+                        ctx.setLineDash([8, 6]);
+                        ctx.strokeRect(mBox.x, mBox.y, mBox.w, mBox.h);
+                        ctx.setLineDash([]);
+
+                        ctx.direction = 'ltr';
+                        ctx.font = 'bold 13px sans-serif';
+                        ctx.fillStyle = redColor;
+                        ctx.fillRect(mBox.x, mBox.y > 22 ? mBox.y - 22 : mBox.y, 140, 22);
+                        
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillText("⚠️ MOTION DETECTED", mBox.x + 6, (mBox.y > 22 ? mBox.y - 22 : mBox.y) + 11);
+                    });
+                    statusDetails.push(`🚨 جووڵە دیاری کرا!`);
+                }
+
+                // Dynamic Tracking: AI Object Detection
+                const predictions = await model.detect(video);
+
+                predictions.forEach(pred => {
+                    if (pred.score >= minConfidence) {
+                        let [x, y, width, height] = pred.bbox;
+                        const labelEn = pred.class;
+                        const labelKurd = KurdTranslation[labelEn] || labelEn;
+                        const scorePct = Math.round(pred.score * 100);
+
+                        const centerX = x + (width / 2);
+                        let positionText = "Center";
+                        let posKurd = "ناوڕاست";
+                        if (centerX < canvas.width / 3) { positionText = "Left"; posKurd = "چەپ"; }
+                        else if (centerX > (canvas.width / 3) * 2) { positionText = "Right"; posKurd = "ڕاست"; }
+
+                        const greenColor = '#00ff88';
+                        ctx.strokeStyle = greenColor;
+                        ctx.lineWidth = 3;
+                        ctx.strokeRect(x, y, width, height);
+
+                        const displayText = `${labelEn} (${scorePct}%) - ${positionText}`;
+                        
+                        ctx.direction = 'ltr';
+                        ctx.font = 'bold 15px sans-serif';
+                        ctx.textAlign = 'left';
+                        ctx.textBaseline = 'middle';
+
+                        const textWidth = ctx.measureText(displayText).width;
+                        const boxHeight = 25;
+                        const textY = y > boxHeight ? y - boxHeight : y;
+
+                        ctx.fillStyle = greenColor;
+                        ctx.fillRect(x, textY, textWidth + 14, boxHeight);
+
+                        ctx.fillStyle = '#02120c';
+                        ctx.fillText(displayText, x + 7, textY + (boxHeight / 2));
+
+                        statusDetails.push(`${labelKurd} [${posKurd}]`);
+                    }
+                });
+
+                if (statusDetails.length > 0) {
+                    const uniqueItems = [...new Set(statusDetails)];
+                    statusEl.innerHTML = uniqueItems.map(item => {
+                        const isMotion = item.includes("جووڵە");
+                        return `<span class="badge ${isMotion ? 'motion-badge' : ''}">${item}</span>`;
+                    }).join(' ');
+                } else {
+                    statusEl.innerText = "👀 چاوەڕوانی دیاریکردنی تەن یان جووڵە...";
+                }
+            }
+
+            requestAnimationFrame(detectSystem);
+        }
+    </script>
+</body>
+</html>
